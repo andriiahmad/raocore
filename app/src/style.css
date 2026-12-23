@@ -62,8 +62,6 @@ li{display:flex;align-items:center;gap:10px;padding:8px 0;font-weight:600}
 li::before{content:"";width:9px;height:9px;border-radius:50%;background:#01b574;box-shadow:0 0 8px #01b574}
 li.mati::before{background:#e31a1a;box-shadow:0 0 8px #e31a1a}
 li span{margin-left:auto;font-weight:400;font-size:12px;color:#a0aec0}
-.bantuan{display:flex;flex-direction:column;gap:6px;background:linear-gradient(127deg,#2a1b8f,#0b1140)}
-.bantuan span{font-size:12px;color:#cbd5e0}
 
 /* ---- maskot ---- */
 .lapisan-maskot{position:fixed;inset:0;pointer-events:none;z-index:50;overflow:hidden}
@@ -88,7 +86,7 @@ li span{margin-left:auto;font-weight:400;font-size:12px;color:#a0aec0}
 
 @media (max-width:1100px){.empat.deret{grid-template-columns:1fr 1fr}.tengah{grid-template-columns:1fr 1fr}.grafik,.bawah{grid-template-columns:1fr}}
 @media (max-width:800px){.tata{grid-template-columns:minmax(0,1fr);gap:12px;padding:10px 10px 30px}
-  aside{position:static}aside h2{padding-bottom:8px}nav{flex-direction:row;overflow-x:auto}nav .kotak{display:none}nav button{background:#1a1f37cc;white-space:nowrap}.bantuan{display:none}}
+  aside{position:static}aside h2{padding-bottom:8px}nav{flex-direction:row;overflow-x:auto}nav .kotak{display:none}nav button{background:#1a1f37cc;white-space:nowrap}}
 @media (max-width:480px){.tengah{grid-template-columns:1fr}.statistik .kotak{display:none}.statistik b{font-size:16px}dl.empat{grid-template-columns:1fr 1fr}}
 @media (prefers-reduced-motion:reduce){.efek{animation-duration:.01s;animation-iteration-count:1}}
 

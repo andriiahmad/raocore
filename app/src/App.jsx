@@ -138,10 +138,6 @@ function Dashboard({ s, coba, putus, langsung }) {
             </button>
           ))}
         </nav>
-        <Kartu id="bantuan" className="bantuan">
-          <b>Main sama Rao</b>
-          <span>Seret untuk mengangkat, lempar, atau klik dua kali di latar supaya dia datang.</span>
-        </Kartu>
       </aside>
 
       <main>
