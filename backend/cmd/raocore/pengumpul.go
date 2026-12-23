@@ -73,6 +73,7 @@ type status struct {
 	JamSsd       *int             `json:"jamSsd"`
 	Hapus        *int64           `json:"hapus"`
 	SsdOk        bool             `json:"ssd_ok"`
+	Smart        *string          `json:"ssd_smart"` // nil = tidak tersedia
 	Gagal        int              `json:"gagal"`
 	Hari         int              `json:"hari"`
 	JamNyala     int              `json:"jamNyala"`
@@ -138,11 +139,11 @@ func tiapDuaPuluhDetik(tujuan, berkasSimpan string) {
 			Layanan: sistem.DaftarLayanan(), Nama: nama, Waktu: jam("15.04"),
 		}
 		s.Proses, s.JumlahProses = sistem.ProsesTeratas(6)
-		for _, d := range s.Disks { // kartu "SSD" di dashboard memakai disk sistem
-			if d.Nama == "sda" {
-				s.Suhu, s.JamSsd, s.Hapus = d.Suhu, d.Jam, d.HapusRata
-				s.SsdOk = d.Lolos && d.SektorDiganti != nil && *d.SektorDiganti == 0
-			}
+		// Kartu "SSD" di dashboard memakai disk sistem. Tanpa data SMART: tidak dianggap rusak.
+		s.SsdOk = true
+		if d := sistem.DiskSistem(s.Disks); d != nil {
+			s.Suhu, s.JamSsd, s.Hapus, s.Smart = d.Suhu, d.Jam, d.HapusRata, d.Status
+			s.SsdOk = !d.Bermasalah()
 		}
 		lama.Riwayat = riwayat.Tambah(lama.Riwayat, riwayat.Titik{Jam: s.Waktu, Cpu: pakai, Ram: 100 - s.Ram, Rx: rx, Tx: tx}, 90)
 		s.Riwayat = lama.Riwayat

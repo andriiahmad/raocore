@@ -177,13 +177,13 @@ function Dashboard({ s, coba, putus, langsung }) {
             <p className="catatan">{k.alasan.join(" · ") || "Tidak ada masalah"}</p>
           </Kartu>
 
-          <Kartu id="ssd" onClick={datang("ssd", `SSD ${s.suhu} °C, ${s.ssd_ok ? "sehat!" : "ada masalah!"}`)}>
+          <Kartu id="ssd" onClick={datang("ssd", !s.ssd_ok ? "Disk ada masalah!" : s.ssd_smart === null ? "Data SMART disk tidak tersedia." : `Disk ${s.suhu ?? "N/A"} °C, sehat!`)}>
             <h3>SSD</h3>
-            <small>SMART {s.ssd_ok ? "lolos" : "bermasalah"}</small>
-            <Meter nilai={(s.suhu / 70) * 100} warna={s.suhu >= 55 ? "#e31a1a" : "#2dd9fe"} tengah={`${s.suhu}°`} bawah="suhu" />
+            <small>{!s.ssd_ok ? "SMART bermasalah" : s.ssd_smart === null ? "SMART tidak tersedia" : "SMART lolos"}</small>
+            <Meter nilai={(s.suhu / 70) * 100} warna={s.suhu >= 55 ? "#e31a1a" : "#2dd9fe"} tengah={s.suhu === null ? "N/A" : `${s.suhu}°`} bawah="suhu" />
             <dl>
-              <div><dt>Jam menyala</dt><dd>{s.jamSsd}</dd></div>
-              <div><dt>Siklus hapus</dt><dd>{s.hapus}</dd></div>
+              <div><dt>Jam menyala</dt><dd>{s.jamSsd ?? "N/A"}</dd></div>
+              <div><dt>Siklus hapus</dt><dd>{s.hapus ?? "N/A"}</dd></div>
             </dl>
           </Kartu>
         </div>

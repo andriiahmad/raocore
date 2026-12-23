@@ -142,6 +142,30 @@ func bacaSmart(nama string, usb, berputar bool) Smart {
 	return h
 }
 
+// DiskSistem memilih disk tempat "/" berada (sda, nvme0n1, vda, ...), bukan menebak nama.
+// Kalau tidak ketemu, disk pertama yang bukan USB.
+func DiskSistem(daftar []Disk) *Disk {
+	for i := range daftar {
+		for _, p := range daftar[i].Partisi {
+			if slices.Contains(p.Mount, "/") {
+				return &daftar[i]
+			}
+		}
+	}
+	for i := range daftar {
+		if daftar[i].Jenis != "USB" {
+			return &daftar[i]
+		}
+	}
+	return nil
+}
+
+// Bermasalah hanya kalau disknya sendiri melaporkan masalah. Data yang tidak ada
+// (NVMe tanpa atribut 5, disk virtual tanpa SMART) bukan berarti rusak.
+func (s Smart) Bermasalah() bool {
+	return (s.Status != nil && !s.Lolos) || (s.SektorDiganti != nil && *s.SektorDiganti > 0)
+}
+
 func (p *PembacaDisk) Baca() []Disk {
 	var pohon struct{ Blockdevices []simpul }
 	_ = json.Unmarshal(keluaran("lsblk", "-J", "-b", "-o", "NAME,TYPE,TRAN,ROTA,MODEL,SIZE,FSTYPE,MOUNTPOINTS,FSUSED,FSAVAIL"), &pohon)
