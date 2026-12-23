@@ -40,8 +40,3 @@ Sprite Rao ada di `app/public/rao/`. Karakternya OC milik pemilik repo ini,
 **bukan untuk dipakai ulang atau disebarkan tanpa izin**. Untuk karakter lain, ganti isi folder itu
 (skrip di `skrip/` membuat sprite dari pixel art berlatar polos, 1 piksel seni = 8x8).
 
-## Keamanan
-
-- Terminal dan File wajib login dengan akun Linux, hanya lewat HTTPS, dengan batas percobaan dan catatan audit.
-- Halaman status di port 8765 **tanpa login**. Buka hanya untuk jaringan lokal.
-- Jangan diekspos ke internet.
