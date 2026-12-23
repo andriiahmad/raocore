@@ -1,0 +1,27 @@
+[Unit]
+PartOf=raocore.target
+Description=Rao Core: Terminal dan File (masuk lewat SSH lokal)
+After=network.target ssh.service
+
+[Service]
+User=shirao-term
+ExecStart=/opt/rao-core/bin/raocore terminal
+Restart=on-failure
+LogsDirectory=shirao-terminal
+LogsDirectoryMode=0750
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_UNIX AF_NETLINK
+IPAddressDeny=any
+IPAddressAllow=localhost
+MemoryMax=200M
+TasksMax=64
+
+[Install]
+WantedBy=raocore.target

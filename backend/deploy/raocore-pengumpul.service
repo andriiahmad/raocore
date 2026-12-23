@@ -1,0 +1,21 @@
+[Unit]
+PartOf=raocore.target
+Description=Rao Core: pengumpul data dashboard
+
+[Service]
+ExecStart=/opt/rao-core/bin/raocore pengumpul
+Restart=on-failure
+RuntimeDirectory=shirao
+RuntimeDirectoryMode=0755
+UMask=0022
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/opt/rao-core/web /opt/rao-core/data
+ProtectHome=read-only
+PrivateTmp=yes
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+IPAddressDeny=any
+MemoryMax=250M
+
+[Install]
+WantedBy=raocore.target

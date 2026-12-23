@@ -1,0 +1,21 @@
+# hasil build, data server, dan dependensi
+node_modules/
+web/
+data/
+bin/
+*.bin
+# gambar mentah tidak disertakan; sprite jadi di app/public/ ikut
+*.jpg
+*.jpeg
+# cadangan dan versi lama (Node/Python), disimpan lokal sebagai jalan balik
+src-*/
+app/src-*/
+web-lama/
+backend-cmd-lama/
+kumpul*.js
+perangkat.js
+cpu.js
+/terminal/
+merem.py
+pixel.py
+sprite2.py

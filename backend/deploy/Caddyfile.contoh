@@ -1,0 +1,46 @@
+{
+	auto_https disable_redirects
+	skip_install_trust
+	default_sni IP_SERVER
+}
+
+# Rao, peliharaan server - hanya untuk jaringan lokal
+http://:8765 {
+	@luar not remote_ip private_ranges
+	abort @luar
+	handle /cpu.json {
+		root * /run/shirao
+		header Cache-Control no-store
+		file_server
+	}
+	handle {
+		root * /opt/rao-core/web
+		file_server
+	}
+}
+
+# Dashboard lewat HTTPS, wajib untuk Terminal web
+https://IP_SERVER:8766, https://NAMA_HOST.local:8766 {
+	tls internal
+	@luar not remote_ip private_ranges
+	abort @luar
+	header {
+		X-Frame-Options DENY
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+		Content-Security-Policy "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' wss://{host}:8766; frame-ancestors 'none'; base-uri 'none'"
+	}
+	handle /term/* {
+		reverse_proxy 127.0.0.1:8767
+	}
+	handle /cpu.json {
+		root * /run/shirao
+		header Cache-Control no-store
+		file_server
+	}
+	handle {
+		root * /opt/rao-core/web
+		file_server
+	}
+}
+
