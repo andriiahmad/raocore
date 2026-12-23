@@ -10,7 +10,7 @@ Dashboard server rumahan (Debian 13) dengan maskot piksel bernama Rao yang berke
 
 ```
 app/       tampilan (React + Vite)
-backend/   satu program Go: `raocore pengumpul` (root) dan `raocore terminal` (tanpa hak)
+backend/   satu daemon Go `raocore`: pengumpul (root) dan terminal (tanpa hak) sebagai proses anak
 skrip/     pembuat sprite maskot dari gambar pixel art
 ```
 
@@ -27,7 +27,7 @@ awk '{print "127.0.0.1", $1, $2}' /etc/ssh/ssh_host_ed25519_key.pub > /etc/shira
 chgrp shirao-term /etc/shirao-terminal/*; chmod 640 /etc/shirao-terminal/*
 mkdir -p /opt/rao-core/{web,data}
 
-# 2. Backend dan tampilan
+# 2. Backend dan tampilan (lalu: systemctl status raocore)
 make -C backend pasang
 cd app && npm ci && npm run build
 

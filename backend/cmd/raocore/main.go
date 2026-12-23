@@ -1,7 +1,7 @@
-// raocore: satu program untuk backend Rao Core.
+// raocore: satu daemon untuk backend Rao Core.
 //
-// Dijalankan sebagai dua proses supaya haknya terpisah: pengumpul butuh root (SMART, daya CPU),
-// sedangkan terminal sengaja tidak punya hak apa pun.
+// Proses induk (root) menjalankan dua anak dengan hak terpisah: pengumpul tetap root (SMART,
+// daya CPU), sedangkan terminal turun menjadi user tanpa hak sebelum membuka port apa pun.
 package main
 
 import (
@@ -10,16 +10,19 @@ import (
 )
 
 func main() {
+	perintah := "jalan"
 	if len(os.Args) > 1 {
-		switch os.Args[1] {
-		case "pengumpul":
-			jalankanPengumpul(os.Args[2:])
-			return
-		case "terminal":
-			jalankanTerminal(os.Args[2:])
-			return
-		}
+		perintah = os.Args[1]
 	}
-	fmt.Fprintln(os.Stderr, "pakai: raocore pengumpul|terminal [opsi]   (atau: systemctl status 'raocore*')")
-	os.Exit(2)
+	switch perintah {
+	case "jalan":
+		jalankanInduk()
+	case "pengumpul":
+		jalankanPengumpul(os.Args[2:])
+	case "terminal":
+		jalankanTerminal(os.Args[2:])
+	default:
+		fmt.Fprintln(os.Stderr, "pakai: raocore [jalan|pengumpul|terminal]")
+		os.Exit(2)
+	}
 }

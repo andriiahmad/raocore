@@ -34,7 +34,7 @@ func ProsesTeratas(n int) ([]Proses, int) {
 
 func DaftarLayanan() []Layanan {
 	hasil := []Layanan{}
-	for _, n := range []string{"caddy", "ssh", "smbd", "nmbd", "docker", "casaos", "casaos-gateway", "raocore-pengumpul", "raocore-terminal"} {
+	for _, n := range []string{"caddy", "ssh", "smbd", "nmbd", "docker", "casaos", "casaos-gateway", "raocore"} {
 		if strings.TrimSpace(string(keluaran("systemctl", "show", n, "-p", "LoadState", "--value"))) != "loaded" {
 			continue
 		}

@@ -4,10 +4,12 @@ export GOTOOLCHAIN=local
 
 build:
 	go vet ./...
+	go test ./internal/...
 	go build -trimpath -ldflags='-s -w' -o ../bin/raocore ./cmd/raocore
 
 pasang: build
-	install -m 644 deploy/*.service deploy/*.target /etc/systemd/system/
+	install -d -m 750 /var/log/shirao-terminal
+	install -m 644 deploy/raocore.service /etc/systemd/system/
 	systemctl daemon-reload
-	systemctl enable raocore-pengumpul raocore-terminal raocore.target
-	systemctl restart raocore.target
+	systemctl enable raocore
+	systemctl restart raocore
