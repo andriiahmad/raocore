@@ -94,16 +94,19 @@ func (s *Server) daftar(w http.ResponseWriter, r *http.Request) {
 		Biasa  bool   `json:"biasa"`
 		Ukuran int64  `json:"ukuran"`
 		Waktu  int64  `json:"waktu"`
+		Tautan string `json:"tautan,omitempty"`
 	}
 	hasil := []baris{}
 	for _, f := range isi[:min(len(isi), maksDaftar)] {
-		if f.Mode()&fs.ModeSymlink != 0 { // tautan: ikuti untuk tahu jenisnya
-			if t, err := c.Stat(path.Join(asli, f.Name())); err == nil {
-				hasil = append(hasil, baris{f.Name(), t.IsDir(), t.Mode().IsRegular(), t.Size(), t.ModTime().Unix()})
-				continue
+		b := baris{Nama: strings.ToValidUTF8(f.Name(), "�"), Folder: f.IsDir(), Biasa: f.Mode().IsRegular(), Ukuran: f.Size(), Waktu: f.ModTime().Unix()}
+		if f.Mode()&fs.ModeSymlink != 0 { // ikuti untuk tahu jenisnya, tapi tetap ditandai sebagai tautan
+			p := path.Join(asli, f.Name())
+			b.Tautan, _ = c.ReadLink(p)
+			if t, err := c.Stat(p); err == nil {
+				b.Folder, b.Biasa, b.Ukuran, b.Waktu = t.IsDir(), t.Mode().IsRegular(), t.Size(), t.ModTime().Unix()
 			}
 		}
-		hasil = append(hasil, baris{strings.ToValidUTF8(f.Name(), "�"), f.IsDir(), f.Mode().IsRegular(), f.Size(), f.ModTime().Unix()})
+		hasil = append(hasil, b)
 	}
 	sort.Slice(hasil, func(i, j int) bool {
 		if hasil[i].Folder != hasil[j].Folder {
@@ -288,68 +291,149 @@ func (s *Server) unggah(w http.ResponseWriter, r *http.Request) {
 	}
 	tujuan, timpa := path.Join(dir, nama), q.Get("timpa") == "1"
 	badan := http.MaxBytesReader(w, r.Body, maksUnggah)
-	tolak := func(err error) {
+	tujuan, n, err := simpanBerkas(c, tujuan, pembacaHidup{badan, s, sw}, r.ContentLength, timpa, adm == 1)
+	if err != nil {
 		_, _ = io.Copy(io.Discard, badan) // habiskan kiriman supaya browser menerima jawabannya
-		galatBerkas(w, err)
-	}
-	if !timpa {
-		if _, err := c.Lstat(tujuan); err == nil {
-			_, _ = io.Copy(io.Discard, badan)
+		if errors.Is(err, errSudahAda) {
 			galat(w, http.StatusConflict, "Sudah ada file dengan nama itu.")
 			return
-		} else if !errors.Is(err, os.ErrNotExist) {
-			tolak(err)
+		}
+		if errors.Is(err, errBukanRoot) {
+			galat(w, http.StatusForbidden, pesanBukanRoot)
 			return
 		}
-	}
-	sementara := path.Join(dir, ".unggah-"+acak(6))
-	f, err := c.OpenFile(sementara, os.O_WRONLY|os.O_CREATE|os.O_EXCL)
-	if err != nil {
-		tolak(err)
+		if errors.Is(err, errTautan) {
+			galat(w, http.StatusBadRequest, "Itu tautan (symlink). Unggah langsung ke folder tujuannya.")
+			return
+		}
+		galatBerkas(w, err)
 		return
 	}
+	s.audit.Printf("unggah user=%s ip=%s admin=%d ukuran=%d jalur=%q", sw.user, ipKlien(r), adm, n, tujuan)
+	jawab(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+var (
+	errSudahAda  = errors.New("sudah ada")
+	errTautan    = errors.New("tautan")
+	errBukanRoot = errors.New("folder tidak dikuasai root")
+)
+
+const pesanBukanRoot = "Mode admin hanya menulis ke folder milik root. Folder ini bisa diubah user lain; matikan mode admin atau pakai Terminal."
+
+// dikuasaiRoot mengembalikan jalur asli folder, hanya kalau tiap bagiannya dari "/" milik root
+// dan tidak bisa ditulisi user lain. Dengan begitu tidak ada yang bisa menukar isinya
+// selagi root menulis, jadi tidak perlu berlomba dengan siapa pun.
+func dikuasaiRoot(c *sftp.Client, dir string) (string, error) {
+	asli, err := c.RealPath(dir)
+	if err != nil {
+		return "", err
+	}
+	for p := asli; ; p = path.Dir(p) {
+		i, err := c.Lstat(p)
+		if err != nil {
+			return "", err
+		}
+		st, ok := i.Sys().(*sftp.FileStat)
+		if !ok || !i.IsDir() || st.UID != 0 || i.Mode().Perm()&0o002 != 0 || (i.Mode().Perm()&0o020 != 0 && st.GID != 0) {
+			return "", errBukanRoot
+		}
+		if p == "/" {
+			return asli, nil
+		}
+	}
+}
+
+// simpanBerkas menulis isi ke dalam folder sementara yang hanya bisa dibuka pemiliknya,
+// lalu memindahkannya ke tujuan kalau sudah lengkap. Tautan (symlink) tidak pernah diikuti:
+// menimpanya ditolak, supaya file yang ditunjuk tidak berubah tanpa disadari.
+func simpanBerkas(c *sftp.Client, tujuan string, isi io.Reader, panjang int64, timpa, admin bool) (string, int64, error) {
+	if admin { // dipakai jalur aslinya, jadi tidak ada tautan di tengah jalur
+		dir, err := dikuasaiRoot(c, path.Dir(tujuan))
+		if err != nil {
+			return "", 0, err
+		}
+		tujuan = path.Join(dir, path.Base(tujuan))
+	}
+	periksa := func() (fs.FileInfo, error) { // nil, nil = belum ada
+		i, err := c.Lstat(tujuan)
+		switch {
+		case errors.Is(err, os.ErrNotExist):
+			return nil, nil
+		case err != nil:
+			return nil, err
+		case !timpa:
+			return nil, errSudahAda
+		case i.Mode()&fs.ModeSymlink != 0:
+			return nil, errTautan
+		}
+		return i, nil
+	}
+	if _, err := periksa(); err != nil {
+		return "", 0, err
+	}
+
+	folder := path.Join(path.Dir(tujuan), ".unggah-"+acak(6))
+	if err := c.Mkdir(folder); err != nil {
+		return "", 0, err
+	}
+	sementara := path.Join(folder, "isi")
 	selesai := false
 	defer func() {
 		if !selesai { // batal atau gagal: tidak boleh ada sisa
 			_ = c.Remove(sementara)
 		}
+		_ = c.RemoveDirectory(folder)
 	}()
-	n, err := f.ReadFromWithConcurrency(pembacaHidup{badan, s, sw}, 32)
+	// Ditutup SEBELUM ada isinya. setgid warisan folder induk dipertahankan supaya grup file tetap benar.
+	info, err := c.Stat(folder)
+	if err != nil {
+		return "", 0, err
+	}
+	if err := c.Chmod(folder, 0o700|info.Mode()&fs.ModeSetgid); err != nil {
+		return "", 0, err
+	}
+
+	f, err := c.OpenFile(sementara, os.O_WRONLY|os.O_CREATE|os.O_EXCL)
+	if err != nil {
+		return "", 0, err
+	}
+	n, err := f.ReadFromWithConcurrency(isi, 32)
 	if errTutup := f.Close(); err == nil {
 		err = errTutup
 	}
-	if err == nil && r.ContentLength >= 0 && n != r.ContentLength {
+	if err == nil && panjang >= 0 && n != panjang {
 		err = io.ErrUnexpectedEOF
 	}
 	if err != nil {
-		tolak(err)
-		return
+		return "", 0, err
 	}
-	if timpa {
-		if lama, err := c.Stat(tujuan); err == nil {
-			// Tautan: ganti isi file yang ditunjuk, bukan tautannya. Izin (dan pemilik) dipertahankan.
-			if asli, err := c.RealPath(tujuan); err == nil {
-				tujuan = asli
-			}
-			_ = c.Chmod(sementara, lama.Mode()&(fs.ModePerm|fs.ModeSetuid|fs.ModeSetgid|fs.ModeSticky))
-			if st, ok := lama.Sys().(*sftp.FileStat); ok && adm == 1 {
+
+	if !timpa {
+		err = c.Rename(sementara, tujuan) // gagal kalau sudah ada
+	} else {
+		lama, errLama := periksa() // diperiksa lagi: bisa berubah selama unggahan
+		if errLama != nil {
+			return "", 0, errLama
+		}
+		if lama != nil {
+			// Pemilik dulu, baru izin: chown menghapus bit setuid dan setgid.
+			if st, ok := lama.Sys().(*sftp.FileStat); ok && admin {
 				if err := c.Chown(sementara, int(st.UID), int(st.GID)); err != nil {
-					galatBerkas(w, err)
-					return
+					return "", 0, err
 				}
+			}
+			if err := c.Chmod(sementara, lama.Mode()&(fs.ModePerm|fs.ModeSetuid|fs.ModeSetgid|fs.ModeSticky)); err != nil {
+				return "", 0, err
 			}
 		}
 		err = c.PosixRename(sementara, tujuan) // ganti secara utuh
-	} else {
-		err = c.Rename(sementara, tujuan) // gagal kalau sudah ada
 	}
 	if err != nil {
-		galatBerkas(w, err)
-		return
+		return "", 0, err
 	}
 	selesai = true
-	s.audit.Printf("unggah user=%s ip=%s admin=%d ukuran=%d jalur=%q", sw.user, ipKlien(r), adm, n, tujuan)
-	jawab(w, http.StatusOK, map[string]bool{"ok": true})
+	return tujuan, n, nil
 }
 
 func (s *Server) folderBaru(w http.ResponseWriter, r *http.Request) {
@@ -367,6 +451,17 @@ func (s *Server) folderBaru(w http.ResponseWriter, r *http.Request) {
 	if !ok || !namaSah(nama) {
 		galat(w, http.StatusBadRequest, "Nama folder tidak sah.")
 		return
+	}
+	if adm == 1 {
+		asli, err := dikuasaiRoot(c, dir)
+		if errors.Is(err, errBukanRoot) {
+			galat(w, http.StatusForbidden, pesanBukanRoot)
+			return
+		} else if err != nil {
+			galatBerkas(w, err)
+			return
+		}
+		dir = asli
 	}
 	jalur := path.Join(dir, nama)
 	if err := c.Mkdir(jalur); err != nil {

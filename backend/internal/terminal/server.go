@@ -19,6 +19,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/pkg/sftp"
@@ -31,7 +32,7 @@ const (
 	maksWeb      = 8 * time.Hour    // sesi login: batas total
 	diamTerminal = 30 * time.Minute // terminal tanpa ketikan ditutup
 	maksTerminal = 4
-	maksGagal    = 5 // salah sandi per jeda
+	maksGagal    = 5 // salah sandi per alamat per jeda
 	jedaGagal    = 5 * time.Minute
 	maksCatatan  = 5 << 20 // per sesi terminal
 	simpanCatat  = 30 * 24 * time.Hour
@@ -63,10 +64,11 @@ type sesiWeb struct {
 }
 
 type saluranAdmin struct {
-	sftp   *sftp.Client
-	sesi   *ssh.Session
-	sampai time.Time
-	timer  *time.Timer
+	sftp    *sftp.Client
+	sesi    *ssh.Session
+	sampai  time.Time
+	timer   *time.Timer
+	ditutup atomic.Bool
 }
 
 // penulisAudit menambahkan cap waktu seperti catatan sebelumnya.
@@ -135,7 +137,7 @@ func galat(w http.ResponseWriter, kode int, pesan string) {
 	jawab(w, kode, map[string]string{"galat": pesan})
 }
 
-// ipKlien: layanan hanya mendengar di 127.0.0.1, jadi X-Forwarded-For berasal dari Caddy.
+// ipKlien: hanya Caddy yang bisa menyambung, jadi X-Forwarded-For berasal darinya.
 func ipKlien(r *http.Request) string {
 	if x := r.Header.Get("X-Forwarded-For"); x != "" {
 		bagian := strings.Split(x, ",")
@@ -182,28 +184,41 @@ func (s *Server) izin(nama string) bool {
 	return false
 }
 
-// bolehCoba mencatat percobaan sebelum diperiksa, supaya yang serentak ikut terbatas.
-func (s *Server) bolehCoba(ip string) bool {
+// ambilJatah mencatat percobaan SEBELUM diperiksa, supaya yang serentak ikut terbatas.
+// Kalau ternyata sah, kembalikan() hanya menghapus catatan percobaan itu sendiri:
+// login akun lain tidak boleh mereset hitungan salah sandi.
+// Alamat asal bisa dipercaya karena yang bisa menyambung cuma Caddy (soket unix).
+func (s *Server) ambilJatah(ip string) (kembalikan func(), boleh bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	baru := []time.Time{}
-	for _, t := range s.gagal[ip] {
-		if time.Since(t) < jedaGagal {
-			baru = append(baru, t)
+	for a, daftar := range s.gagal {
+		baru := daftar[:0]
+		for _, t := range daftar {
+			if time.Since(t) < jedaGagal {
+				baru = append(baru, t)
+			}
 		}
+		if len(baru) == 0 {
+			delete(s.gagal, a)
+			continue
+		}
+		s.gagal[a] = baru
 	}
-	s.gagal[ip] = baru
-	if len(baru) >= maksGagal {
-		return false
+	if len(s.gagal[ip]) >= maksGagal {
+		return nil, false
 	}
-	s.gagal[ip] = append(baru, time.Now())
-	return true
-}
-
-func (s *Server) lupakanGagal(ip string) {
-	s.mu.Lock()
-	delete(s.gagal, ip)
-	s.mu.Unlock()
+	tiket := time.Now()
+	s.gagal[ip] = append(s.gagal[ip], tiket)
+	return func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		for i, t := range s.gagal[ip] {
+			if t == tiket {
+				s.gagal[ip] = append(s.gagal[ip][:i], s.gagal[ip][i+1:]...)
+				return
+			}
+		}
+	}, true
 }
 
 // sesi mengembalikan sesi login yang masih berlaku, atau nil.
@@ -266,7 +281,8 @@ func (s *Server) masuk(w http.ResponseWriter, r *http.Request) {
 	ip := ipKlien(r)
 	nama, _ := d["user"].(string)
 	sandi, _ := d["sandi"].(string)
-	if !s.bolehCoba(ip) {
+	kembalikan, boleh := s.ambilJatah(ip)
+	if !boleh {
 		s.audit.Printf("masuk_diblokir ip=%s", ip)
 		galat(w, http.StatusTooManyRequests, "Terlalu banyak percobaan. Coba lagi 5 menit lagi.")
 		return
@@ -305,7 +321,7 @@ func (s *Server) masuk(w http.ResponseWriter, r *http.Request) {
 		galat(w, http.StatusUnauthorized, "Akun atau kata sandi salah.")
 		return
 	}
-	s.lupakanGagal(ip)
+	kembalikan()
 	if k, err := r.Cookie(namaKue); err == nil {
 		s.akhiri(k.Value, "login_ulang")
 	}

@@ -21,7 +21,8 @@ type sesiTerminal struct {
 	id, token, user, ip string
 	sejak, terakhir     time.Time
 	s                   *Server
-	ssh                 *ssh.Session
+	ssh                 *ssh.Session // dijaga s.mu
+	selesai             bool         // dijaga s.mu
 	ws                  *websocket.Conn
 	catatan             *os.File
 	sekali              sync.Once
@@ -32,18 +33,33 @@ func (t *sesiTerminal) tutup(alasan string) {
 	t.sekali.Do(func() {
 		t.s.mu.Lock()
 		delete(t.s.terminal, t.id)
+		t.selesai = true
+		shell := t.ssh
 		t.s.mu.Unlock()
-		if t.ssh != nil {
-			_ = t.ssh.Signal(ssh.SIGHUP)
-			_ = t.ssh.Close()
+		if shell != nil {
+			_ = shell.Signal(ssh.SIGHUP)
+			_ = shell.Close()
 		}
 		t.s.audit.Printf("sesi_tutup id=%s user=%s ip=%s lama=%ds alasan=%s", t.id, t.user, t.ip, int(time.Since(t.sejak).Seconds()), alasan)
 		// Close menunggu balasan browser, jadi jangan menahan pemanggil.
 		go func() {
-			_ = t.ws.Close(websocket.StatusNormalClosure, alasan)
+			if t.ws != nil {
+				_ = t.ws.Close(websocket.StatusNormalClosure, alasan)
+			}
 			close(t.terkirim)
 		}()
 	})
+}
+
+// pasang menyimpan shell yang baru dibuat. false = sesinya sudah ditutup selagi disiapkan.
+func (t *sesiTerminal) pasang(sesi *ssh.Session, catatan *os.File) bool {
+	t.s.mu.Lock()
+	defer t.s.mu.Unlock()
+	if t.selesai {
+		return false
+	}
+	t.ssh, t.catatan = sesi, catatan
+	return true
 }
 
 func ukuranSah(v string, bawaan, maks int) int {
@@ -114,13 +130,19 @@ func (s *Server) soket(w http.ResponseWriter, r *http.Request) {
 		if e != nil {
 			lepas()
 			_ = sesi.Close()
+			if catatan != nil {
+				_ = catatan.Close()
+			}
 			_ = ws.Close(websocket.StatusInternalError, "gagal_membuka")
 			return
 		}
 	}
-	s.mu.Lock()
-	t.ssh, t.catatan = sesi, catatan
-	s.mu.Unlock()
+	if !t.pasang(sesi, catatan) { // diputus atau logout selagi disiapkan
+		_ = sesi.Close()
+		_ = catatan.Close()
+		<-t.terkirim
+		return
+	}
 	// Jalan sebelum CloseNow: tunggu dulu alasan penutupannya terkirim.
 	defer func() {
 		t.tutup("browser_putus")
@@ -254,7 +276,7 @@ func (s *Server) putus(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	t := s.terminal[id]
 	s.mu.Unlock()
-	if t != nil && t.user == sw.user && t.ssh != nil {
+	if t != nil && t.user == sw.user {
 		s.audit.Printf("sesi_diputus id=%s oleh=%s ip=%s", t.id, sw.user, ipKlien(r))
 		t.tutup("diputus")
 	}

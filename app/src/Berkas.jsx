@@ -129,7 +129,7 @@ export default function HalamanBerkas({ tampil }) {
       <small>Sebagai {sampaiAdmin ? "root (mode admin)" : `akun ${data.user}`}. Seret file ke kartu ini untuk mengunggah.</small>
       {sampaiAdmin > 0 && (
         <p className="peringatan" role="status">
-          <b>Mode admin aktif:</b> akses root ke seluruh server. Mati sendiri dalam {Math.floor(sisa / 60)}:{String(sisa % 60).padStart(2, "0")}.
+          <b>Mode admin aktif:</b> baca semua file. Menulis hanya ke folder milik root. Mati sendiri dalam {Math.floor(sisa / 60)}:{String(sisa % 60).padStart(2, "0")}.
           <button type="button" onClick={matikan}>Matikan sekarang</button>
         </p>
       )}
@@ -193,7 +193,7 @@ export default function HalamanBerkas({ tampil }) {
                     ? <button type="button" className="nama" onClick={() => setBuka(sebagai(x))}>
                         {jenisFile(x.nama) === "gambar" ? <img className="mini" loading="lazy" alt="" src={x.ukuran < 3e6 ? alamatLihat(gabung(data.dir, x.nama)) : undefined} /> : <Ikon nama="lembar" />} {x.nama}
                       </button>
-                    : <><Ikon nama="lembar" /> {x.nama}</>}</td>
+                    : <><Ikon nama="lembar" /> {x.nama}</>}{x.tautan && <small title="Tautan (symlink): menimpanya ditolak"> → {x.tautan}</small>}</td>
                 <td>{x.folder ? "" : ukuran(x.ukuran)}</td>
                 <td>{x.waktu ? new Date(x.waktu * 1000).toLocaleDateString("id-ID", { day: "2-digit", month: "short", year: "numeric" }) : NA}</td>
                 <td>{x.biasa && <a className="unduh" href={tanya("unduh", { path: gabung(data.dir, x.nama) })} download>Unduh</a>}</td>

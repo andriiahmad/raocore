@@ -73,18 +73,55 @@ func (s *Server) sisaAdmin(w *sesiWeb) int {
 	return max(0, int(time.Until(w.admin.sampai).Seconds()+0.5))
 }
 
-func (s *Server) matikanAdmin(w *sesiWeb, alasan string) {
+func (s *Server) matikanAdmin(w *sesiWeb, alasan string) { s.matikanAdminJika(w, nil, alasan) }
+
+// matikanAdminJika: kalau `hanya` diisi, cuma saluran itu yang boleh dimatikan
+// (pengatur waktu lama tidak boleh mematikan mode admin yang baru).
+func (s *Server) matikanAdminJika(w *sesiWeb, hanya *saluranAdmin, alasan string) {
 	s.mu.Lock()
 	a := w.admin
-	w.admin = nil
-	s.mu.Unlock()
-	if a == nil {
+	if a == nil || (hanya != nil && a != hanya) {
+		s.mu.Unlock()
 		return
 	}
-	a.timer.Stop()
-	_ = a.sesi.Close()
-	go func() { _ = a.sftp.Close() }()
+	w.admin = nil
+	s.mu.Unlock()
+	tutupSaluran(a)
 	s.audit.Printf("admin_mati user=%s ip=%s alasan=%s", w.user, w.ip, alasan)
+}
+
+func tutupSaluran(a *saluranAdmin) {
+	a.ditutup.Store(true)
+	if a.timer != nil {
+		a.timer.Stop()
+	}
+	if a.sesi != nil {
+		_ = a.sesi.Close()
+	}
+	if c := a.sftp; c != nil {
+		go func() { _ = c.Close() }()
+	}
+}
+
+// pasangAdmin mengganti saluran root dalam satu langkah, jadi tidak ada yang tertinggal.
+// false = sesi loginnya sudah berakhir; salurannya langsung ditutup.
+func (s *Server) pasangAdmin(w *sesiWeb, a *saluranAdmin) bool {
+	s.mu.Lock()
+	if s.web[w.token] != w {
+		s.mu.Unlock()
+		tutupSaluran(a)
+		return false
+	}
+	lama := w.admin
+	a.sampai = time.Now().Add(s.LamaAdmin)
+	a.timer = time.AfterFunc(s.LamaAdmin, func() { s.matikanAdminJika(w, a, "waktu_habis") })
+	w.admin = a
+	s.mu.Unlock()
+	if lama != nil {
+		tutupSaluran(lama)
+		s.audit.Printf("admin_mati user=%s ip=%s alasan=diperbarui", w.user, w.ip)
+	}
+	return true
 }
 
 // admin menyalakan atau mematikan mode admin. Menyalakan wajib mengetik ulang kata sandi.
@@ -105,7 +142,8 @@ func (s *Server) admin(w http.ResponseWriter, r *http.Request) {
 	}
 	ip := ipKlien(r)
 	sandi, _ := d["sandi"].(string)
-	if !s.bolehCoba(ip) {
+	kembalikan, boleh := s.ambilJatah(ip)
+	if !boleh {
 		galat(w, http.StatusTooManyRequests, "Terlalu banyak percobaan. Coba lagi 5 menit lagi.")
 		return
 	}
@@ -129,13 +167,11 @@ func (s *Server) admin(w http.ResponseWriter, r *http.Request) {
 		galat(w, http.StatusForbidden, "Kata sandi salah, atau akun ini tidak punya hak sudo.") // 403: login biasa tetap berlaku
 		return
 	}
-	s.lupakanGagal(ip)
-	s.matikanAdmin(sw, "diperbarui")
-	a.sampai = time.Now().Add(s.LamaAdmin)
-	a.timer = time.AfterFunc(s.LamaAdmin, func() { s.matikanAdmin(sw, "waktu_habis") })
-	s.mu.Lock()
-	sw.admin = a
-	s.mu.Unlock()
+	kembalikan()
+	if !s.pasangAdmin(sw, a) {
+		galat(w, http.StatusUnauthorized, "Sesi login sudah berakhir.")
+		return
+	}
 	s.audit.Printf("admin_nyala user=%s ip=%s", sw.user, ip)
 	jawab(w, http.StatusOK, map[string]any{"ok": true, "admin": int(s.LamaAdmin.Seconds())})
 }
